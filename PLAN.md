@@ -112,11 +112,11 @@ SELECT create_hypertable('telemetry','time', chunk_time_interval => INTERVAL '1 
 CREATE INDEX ON telemetry (device_id, time DESC);   -- serves WHERE device_id=$1 AND time > now()-'1h'
 ```
 
-- [ ] Migrations via `golang-migrate` (or embedded SQL) run on backend start.
-- [ ] Compression policy (>1 day, segmentby `device_id`), retention policy (e.g. 30 d) — configurable.
-- [ ] Optional continuous aggregate `telemetry_1m` (avg/min/max per minute) for longer ranges beyond the spec.
-- [ ] Write path: ingest channel → **batch writer** (flush every N rows or 500 ms) with `pgx.CopyFrom`/`Batch`, `ON CONFLICT DO NOTHING`; device upsert updates `last_*` only if `time >= last_seen` (handles out-of-order).
-- [ ] `EXPLAIN ANALYZE` of the 1-hour query captured in README as proof of index use.
+- [x] Migrations via `golang-migrate` (or embedded SQL) run on backend start.
+- [x] Compression policy (>1 day, segmentby `device_id`), retention policy (e.g. 30 d) — configurable.
+- [x] Optional continuous aggregate `telemetry_1m` (avg/min/max per minute) for longer ranges beyond the spec.
+- [x] Write path: ingest channel → **batch writer** (flush every N rows or 500 ms) with `pgx.CopyFrom`/`Batch`, `ON CONFLICT DO NOTHING`; device upsert updates `last_*` only if `time >= last_seen` (handles out-of-order).
+- [x] `EXPLAIN ANALYZE` of the 1-hour query captured in README as proof of index use.
 
 **Exit:** inserts idempotent; 1-hour query uses index/chunk exclusion.
 
