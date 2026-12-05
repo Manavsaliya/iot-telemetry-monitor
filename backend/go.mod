@@ -1,3 +1,3 @@
 module github.com/manav/iot-telemetry-monitor/backend
 
-go 1.26.11
+go 1.27.4

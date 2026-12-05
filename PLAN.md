@@ -57,12 +57,12 @@ iot-telemetry-monitor/
 ## Phase 1 — Foundations & Infrastructure
 **Goal:** one command brings up broker + DB; contracts are frozen.
 
-- [ ] Repo scaffold, `.gitignore`, Go modules (`simulator`, `backend`), Vite app.
-- [ ] `mosquitto.conf`: listeners 1883 (MQTT) and 9001 (WebSockets, for debugging via MQTT Explorer); persistence on; healthcheck via `mosquitto_sub -t '$SYS/#' -C 1`.
-- [ ] TimescaleDB service with healthcheck (`pg_isready`), named volume.
-- [ ] **Topic contract:** `iot-assessment/${NAMESPACE}/devices/${DEVICE_ID}/telemetry` (NAMESPACE = your-name/uuid; backend subscribes `iot-assessment/${NAMESPACE}/devices/+/telemetry`). Satisfies *topic isolation*.
-- [ ] **Payload contract** (exact PDF schema): `device_id, timestamp (RFC3339 UTC), temperature_c, humidity_pct, location{latitude, longitude}`; QoS 1, not retained.
-- [ ] `.env.example` skeleton (see Phase 7 list).
+- [x] Repo scaffold, `.gitignore`, Go modules (`simulator`, `backend`), Vite app.
+- [x] `mosquitto.conf`: listeners 1883 (MQTT) and 9001 (WebSockets, for debugging via MQTT Explorer); persistence on; healthcheck via `mosquitto_sub -t '$SYS/#' -C 1`.
+- [x] TimescaleDB service with healthcheck (`pg_isready`), named volume.
+- [x] **Topic contract:** `iot-assessment/${NAMESPACE}/devices/${DEVICE_ID}/telemetry` (NAMESPACE = your-name/uuid; backend subscribes `iot-assessment/${NAMESPACE}/devices/+/telemetry`). Satisfies *topic isolation*.
+- [x] **Payload contract** (exact PDF schema): `device_id, timestamp (RFC3339 UTC), temperature_c, humidity_pct, location{latitude, longitude}`; QoS 1, not retained.
+- [x] `.env.example` skeleton (see Phase 7 list).
 
 **Exit:** `docker compose up mosquitto timescaledb` healthy; `mosquitto_pub/sub` round-trips on the namespaced topic.
 
@@ -71,14 +71,14 @@ iot-telemetry-monitor/
 ## Phase 2 — Part 1: Multi-Instance Device Simulator (separate service)
 **Goal:** fully adjustable fleet, independent of the app.
 
-- [ ] **Adjustable device count:** `SIM_DEVICE_COUNT` (default 5), **hard-clamped to 5** per assignment (`SIM_MAX_DEVICES=5`, logged when clamped). Unique IDs `sensor-001…`; optional `SIM_DEVICE_PREFIX`.
-- [ ] **One goroutine per device**, shared `context` for graceful shutdown (SIGINT/SIGTERM → publish stop, disconnect cleanly), `time.Ticker` at `SIM_INTERVAL=5s` (spec: every 5 s). Each device has its **own MQTT client ID** (`sim-sensor-001`) — duplicate client IDs would kick each other off.
-- [ ] **Geolocation:** at init each device picks fixed random lat/lon inside bbox `SIM_BBOX_MIN_LAT/MAX_LAT/MIN_LON/MAX_LON` (default: India). Seedable (`SIM_SEED`) for reproducible demos. Optional `SIM_MIN_SEPARATION_KM` so markers don't overlap.
-- [ ] **Realistic data:** per-device Ornstein–Uhlenbeck / bounded random-walk around a base value + slow diurnal sine; temperature 15–40 °C, humidity 20–90 %; **humidity inversely correlated** with temperature drift; max step per tick (≈0.3 °C, ≈1 %) so no jumps. Round to 1 decimal.
-- [ ] Per-device overrides without rebuilding: `SIM_DEVICES_JSON` (optional: id, lat, lon, base temp) for the demo.
-- [ ] MQTT resilience: auto-reconnect, buffer/drop-oldest while offline, log reconnects.
-- [ ] Own `Dockerfile` (multi-stage → `scratch`/distroless), `docker-compose.simulator.yml`, `SIM_LOG_LEVEL`.
-- [ ] Tests: model smoothness (|Δ| bound), bbox containment, clamp to 5, payload schema.
+- [x] **Adjustable device count:** `SIM_DEVICE_COUNT` (default 5), **hard-clamped to 5** per assignment (`SIM_MAX_DEVICES=5`, logged when clamped). Unique IDs `sensor-001…`; optional `SIM_DEVICE_PREFIX`.
+- [x] **One goroutine per device**, shared `context` for graceful shutdown (SIGINT/SIGTERM → publish stop, disconnect cleanly), `time.Ticker` at `SIM_INTERVAL=5s` (spec: every 5 s). Each device has its **own MQTT client ID** (`sim-sensor-001`) — duplicate client IDs would kick each other off.
+- [x] **Geolocation:** at init each device picks fixed random lat/lon inside bbox `SIM_BBOX_MIN_LAT/MAX_LAT/MIN_LON/MAX_LON` (default: India). Seedable (`SIM_SEED`) for reproducible demos. Optional `SIM_MIN_SEPARATION_KM` so markers don't overlap.
+- [x] **Realistic data:** per-device Ornstein–Uhlenbeck / bounded random-walk around a base value + slow diurnal sine; temperature 15–40 °C, humidity 20–90 %; **humidity inversely correlated** with temperature drift; max step per tick (≈0.3 °C, ≈1 %) so no jumps. Round to 1 decimal.
+- [x] Per-device overrides without rebuilding: `SIM_DEVICES_JSON` (optional: id, lat, lon, base temp) for the demo.
+- [x] MQTT resilience: auto-reconnect, buffer/drop-oldest while offline, log reconnects.
+- [x] Own `Dockerfile` (multi-stage → `scratch`/distroless), `docker-compose.simulator.yml`, `SIM_LOG_LEVEL`.
+- [x] Tests: model smoothness (|Δ| bound), bbox containment, clamp to 5, payload schema.
 
 **Exit:** `docker compose -f docker-compose.simulator.yml up` → 5 devices publish every 5 s; verified with `mosquitto_sub`.
 

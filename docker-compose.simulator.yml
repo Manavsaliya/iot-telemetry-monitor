@@ -1,0 +1,13 @@
+name: iot-telemetry-sim
+
+# Standalone simulator. Targets whatever MQTT_HOST points at (local or public broker).
+# Local broker: MQTT_HOST=host.docker.internal (or run on the main compose network).
+services:
+  simulator:
+    build: ./simulator
+    restart: unless-stopped
+    env_file: .env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      MQTT_HOST: ${SIM_MQTT_HOST:-host.docker.internal}
