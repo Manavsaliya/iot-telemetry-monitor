@@ -1,0 +1,7 @@
+.env
+node_modules/
+dist/
+*.log
+/simulator/simulator
+/backend/server
+.DS_Store
