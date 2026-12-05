@@ -206,3 +206,24 @@ func (s *Store) Telemetry(ctx context.Context, id string, from, to time.Time) ([
 	}
 	return out, rows.Err()
 }
+
+// TelemetryBucketed averages points into fixed buckets; bucket must be > 0.
+func (s *Store) TelemetryBucketed(ctx context.Context, id string, from, to time.Time, bucket time.Duration) ([]Point, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT time_bucket($4::interval, time) AS b, avg(temperature_c)::real, avg(humidity_pct)::real
+		FROM telemetry WHERE device_id = $1 AND time >= $2 AND time <= $3
+		GROUP BY b ORDER BY b`, id, from, to, bucket)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Point{}
+	for rows.Next() {
+		var p Point
+		if err := rows.Scan(&p.Time, &p.Temperature, &p.Humidity); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

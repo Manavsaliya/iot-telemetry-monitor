@@ -130,18 +130,18 @@ CREATE INDEX ON telemetry (device_id, time DESC);   -- serves WHERE device_id=$1
 MQTT (paho) ─► validate ─► ingestCh (buffered) ─┬─► DB batch writer
                                                 └─► Hub.Broadcast ─► per-client buffered chan ─► SSE
 ```
-- [ ] **MQTT ingestion:** `SetAutoReconnect`, `SetConnectRetry`, exponential backoff, `OnConnect` re-subscribes (clean-session pitfalls), `OnConnectionLost` logs; subscription to namespaced wildcard; QoS 1.
-- [ ] **Validation:** JSON decode with size limit, required fields, ranges (lat ±90, lon ±180, temp −50..100, humidity 0..100), timestamp parse + sane skew; `device_id` must match topic segment; invalid → counter + log, never crash.
-- [ ] **Hub (SSE):** register/unregister clients, non-blocking send (slow client dropped/skipped, never blocks ingest), heartbeat comment every 15 s, `Last-Event-ID` optional replay of latest snapshot on connect, CORS config.
-- [ ] **REST API**
+- [x] **MQTT ingestion:** `SetAutoReconnect`, `SetConnectRetry`, exponential backoff, `OnConnect` re-subscribes (clean-session pitfalls), `OnConnectionLost` logs; subscription to namespaced wildcard; QoS 1.
+- [x] **Validation:** JSON decode with size limit, required fields, ranges (lat ±90, lon ±180, temp −50..100, humidity 0..100), timestamp parse + sane skew; `device_id` must match topic segment; invalid → counter + log, never crash.
+- [x] **Hub (SSE):** register/unregister clients, non-blocking send (slow client dropped/skipped, never blocks ingest), heartbeat comment every 15 s, `Last-Event-ID` optional replay of latest snapshot on connect, CORS config.
+- [x] **REST API**
   - `GET /api/devices` → metadata + latest values (from `devices` table).
   - `GET /api/devices/{id}` → single device.
   - `GET /api/devices/{id}/telemetry?window=1h` (default **1h**, max validated; optional `from/to`) → ascending time series; optional `bucket=` downsample.
   - `GET /api/stream` → SSE events: `telemetry` (per message), `device` (new device).
   - `GET /healthz` (liveness) and `GET /readyz` (DB ping + MQTT connected) for compose healthchecks.
-- [ ] **Graceful shutdown:** `signal.NotifyContext`, `http.Server.Shutdown`, close hub, stop MQTT, **drain & flush writer**, close pool; `errgroup` ties goroutines together.
-- [ ] Structured logging (`slog`), request IDs, config via env with validation at boot, fail-fast on bad config.
-- [ ] Tests: validator table tests, hub slow-consumer test, store integration test (testcontainers or compose DB), `-race`.
+- [x] **Graceful shutdown:** `signal.NotifyContext`, `http.Server.Shutdown`, close hub, stop MQTT, **drain & flush writer**, close pool; `errgroup` ties goroutines together.
+- [x] Structured logging (`slog`), request IDs, config via env with validation at boot, fail-fast on bad config.
+- [x] Tests: validator table tests, hub slow-consumer test, store integration test (testcontainers or compose DB), `-race`.
 
 **Exit:** simulator running → rows in DB, `curl -N /api/stream` shows events ≤ ~100 ms after publish; kill/restart broker → backend recovers automatically.
 
