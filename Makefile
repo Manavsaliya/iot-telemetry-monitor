@@ -1,4 +1,4 @@
-.PHONY: up sim down test watch
+.PHONY: up sim down test watch db-stats
 
 up:
 	docker compose up --build -d
@@ -17,3 +17,6 @@ test:
 	cd backend && go vet ./... && go test -race ./...
 	cd simulator && go vet ./... && go test -race ./...
 	cd frontend && npm run lint && npx tsc -b
+
+db-stats:
+	docker compose exec -T timescaledb sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' < scripts/db_stats.sql
