@@ -23,6 +23,7 @@ export interface ClusterItem {
   count: number
   avgTemp: number | null
   avgHum: number | null
+  members: string[]
 }
 export interface SinglePoint {
   key: string
@@ -108,8 +109,11 @@ export function useMarkerClustering(
         const [lng, lat] = f.geometry.coordinates
         const p = f.properties as Props & Partial<Agg> & { cluster?: boolean; cluster_id?: number; point_count?: number }
         if (p.cluster && p.cluster_id !== undefined) {
+          // Keyed by members, not supercluster's id, which shifts whenever the index is rebuilt.
+          const members = index.getLeaves(p.cluster_id, p.point_count ?? 40).map((l) => l.properties.deviceId).sort()
           clusters.push({
-            key: `cluster-${p.cluster_id}`,
+            members,
+            key: `cluster-${members.join('|')}`,
             clusterId: p.cluster_id,
             lng,
             lat,
@@ -130,7 +134,5 @@ export function useMarkerClustering(
   return {
     ...data,
     getExpansionZoom: (id: number) => indexRef.current?.getClusterExpansionZoom(id) ?? MAX_ZOOM + 1,
-    getMembers: (id: number) =>
-      (indexRef.current?.getLeaves(id, 40) ?? []).map((l) => l.properties.deviceId),
   }
 }

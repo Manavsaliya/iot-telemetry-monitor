@@ -15,8 +15,8 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <h1>IoT Telemetry Monitor</h1>
-        <span className="muted">{count} device{count === 1 ? '' : 's'}</span>
+        <h1>Telemetry Monitor</h1>
+        <span className="pill">{count} device{count === 1 ? '' : 's'}</span>
         <span className={`conn ${conn}`} role="status">
           <i aria-hidden="true" />
           {CONN_LABEL[conn]}
@@ -26,7 +26,11 @@ export default function App() {
         <MapView />
         {hydrated && count === 0 && <p className="banner">No devices yet. Start the simulator to see markers.</p>}
         {!hydrated && conn === 'reconnecting' && <p className="banner err">Cannot reach the backend. Retrying…</p>}
-        {selected && <Drawer key={selected} id={selected} />}
+        {selected && (
+          <div className="drawer-slot">
+            <Drawer key={selected} id={selected} />
+          </div>
+        )}
       </main>
     </div>
   )

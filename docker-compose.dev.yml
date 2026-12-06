@@ -1,0 +1,36 @@
+# Use with the base file: `make watch`. Frontend runs the Vite dev server (HMR) and
+# backend is rebuilt on Go changes.
+services:
+  backend:
+    develop:
+      watch:
+        - action: rebuild
+          path: ./backend
+          ignore:
+            - "**/*_test.go"
+
+  frontend:
+    build: !override
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    ports: !override
+      - "${WEB_PORT:-8080}:5173"
+    environment:
+      API_PROXY: http://backend:8080
+      VITE_API_BASE: ${VITE_API_BASE:-}
+      VITE_GOOGLE_KEY: ${VITE_GOOGLE_KEY:-}
+    healthcheck:
+      disable: true
+    develop:
+      watch:
+        - action: sync
+          path: ./frontend/src
+          target: /src/src
+        - action: sync
+          path: ./frontend/public
+          target: /src/public
+        - action: sync+restart
+          path: ./frontend/vite.config.ts
+          target: /src/vite.config.ts
+        - action: rebuild
+          path: ./frontend/package.json

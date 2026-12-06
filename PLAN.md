@@ -150,9 +150,9 @@ MQTT (paho) ─► validate ─► ingestCh (buffered) ─┬─► DB batch wri
 ## Phase 5 — Part 2b: React Frontend
 **Goal:** flicker-free live map, bubbles, 1-hour drill-down.
 
-- [ ] **State (zustand):** `devices: Record<id, {meta, latest}>`; per-device selector hooks so only the affected marker/bubble re-renders. SSE hook (`EventSource`) with status indicator (connected / reconnecting), initial hydrate from `GET /api/devices`.
-- [ ] **Map (MapLibre GL, OSM raster style):** single map instance created once (`useRef`, never re-created); fit bounds to devices on first load.
-- [ ] **Clustering with Supercluster — ported from Nova GPS** (`nova-gps-tracker/resources/js/hooks/use-marker-clustering.ts`; deps `supercluster ^8`, `@types/supercluster`, `maplibre-gl ^5`):
+- [x] **State (zustand):** `devices: Record<id, {meta, latest}>`; per-device selector hooks so only the affected marker/bubble re-renders. SSE hook (`EventSource`) with status indicator (connected / reconnecting), initial hydrate from `GET /api/devices`.
+- [x] **Map (MapLibre GL, OSM raster style):** single map instance created once (`useRef`, never re-created); fit bounds to devices on first load.
+- [x] **Clustering with Supercluster — ported from Nova GPS** (`nova-gps-tracker/resources/js/hooks/use-marker-clustering.ts`; deps `supercluster ^8`, `@types/supercluster`, `maplibre-gl ^5`):
   - `useViewportBounds(map)` → `{bounds, zoom}`: rAF + 250 ms throttle on `move`, forced on `moveend`/`zoomend`, zoom rounded to quarter steps so state doesn't change every zoom frame.
   - `useMarkerClustering` → `{clusters, singlePoints, getExpansionZoom, getMembers}`: GeoJSON point features `[lon, lat]` with `properties {deviceId, status, temp, humidity}`; `Supercluster({radius: 60, maxZoom: 20, minPoints: 2, map/reduce})` where `map/reduce` aggregates per-cluster **avg temperature/humidity** (Nova aggregates status counts here); query `getClusters(paddedBbox(bounds, zoom), Math.min(Math.ceil(zoom) + zoomOffset, maxZoom + 1))` (Nova uses `ceil`, not `floor`, to avoid "clustered for no reason" at fractional zooms).
   - `paddedBbox` grows the viewport (30 % / 50 % / 80 % by zoom) so small pans don't pop markers at the edge.
@@ -161,34 +161,34 @@ MQTT (paho) ─► validate ─► ingestCh (buffered) ─┬─► DB batch wri
   - Selected device can be **pinned** (always its own marker, never absorbed into a cluster) while its drawer is open.
   - Unclustered points → device markers + bubbles.
   - Markers are keyed by `deviceId` / `cluster-<id>` and reused (Map of `maplibregl.Marker`), add/remove diffed → **no flicker**.
-- [ ] **Real-time bubbles:** HTML marker with a callout above the pin: `24.6 °C · 58.2 %`, updated in place; subtle value-change flash, stale (>15 s no data) greyed state.
-- [ ] **Drill-down drawer:** click marker → side drawer; fetch `GET …/telemetry?window=1h` once, then **append live points from the store** and trim anything older than 1 h; chart line (uPlot) w/ tooltip, current value header, device id + coordinates; close restores map state. Gap handling if the stream reconnects (refetch tail).
-- [ ] **UX/Accessibility/Responsive:** keyboard-focusable markers (`role=button`, aria-label with values), Esc closes drawer, drawer becomes bottom sheet < 768 px, color-contrast checked, `prefers-reduced-motion` respected, loading/empty/error states.
-- [ ] Vite env `VITE_API_BASE`; production build served by nginx (reverse-proxies `/api` incl. SSE: `proxy_buffering off`).
-- [ ] Verify with Playwright MCP: golden path, 375/768/1440 px breakpoints, a11y snapshot.
+- [x] **Real-time bubbles:** HTML marker with a callout above the pin: `24.6 °C · 58.2 %`, updated in place; subtle value-change flash, stale (>15 s no data) greyed state.
+- [x] **Drill-down drawer:** click marker → side drawer; fetch `GET …/telemetry?window=1h` once, then **append live points from the store** and trim anything older than 1 h; chart line (uPlot) w/ tooltip, current value header, device id + coordinates; close restores map state. Gap handling if the stream reconnects (refetch tail).
+- [x] **UX/Accessibility/Responsive:** keyboard-focusable markers (`role=button`, aria-label with values), Esc closes drawer, drawer becomes bottom sheet < 768 px, color-contrast checked, `prefers-reduced-motion` respected, loading/empty/error states.
+- [x] Vite env `VITE_API_BASE`; production build served by nginx (reverse-proxies `/api` incl. SSE: `proxy_buffering off`).
+- [x] Verify with Playwright MCP: golden path, 375/768/1440 px breakpoints, a11y snapshot.
 
 **Exit:** bubbles update within the 5 s cadence without page refresh; chart live-updates; no marker flicker (checked via DOM-node identity / performance panel).
 
 ---
 
 ## Phase 6 — Containerization & Operability
-- [ ] Multi-stage Dockerfiles (Go → distroless/alpine non-root; frontend → nginx).
-- [ ] `docker-compose.yml`: `mosquitto`, `timescaledb`, `backend`, `frontend` with **healthchecks + `depends_on: condition: service_healthy`**, restart policies, named volumes, one network.
-- [ ] `docker-compose.simulator.yml` (Part 1 standalone; `network_mode`/external network or points at any broker via env — local Mosquitto *or* a public one).
-- [ ] `.env.example` documents: `MQTT_HOST/PORT/USERNAME/PASSWORD/TLS`, `TOPIC_NAMESPACE`, `DB_*`, `HTTP_PORT`, `SIM_DEVICE_COUNT`, `SIM_INTERVAL`, `SIM_BBOX_*`, `SIM_SEED`, `LOG_LEVEL`, `RETENTION_DAYS`, `VITE_API_BASE`.
-- [ ] `Makefile`/scripts: `make up`, `make sim`, `make down`, `make test`.
-- [ ] Zero-friction start: `cp .env.example .env && docker compose up --build` → open `http://localhost:8080`.
+- [x] Multi-stage Dockerfiles (Go → distroless/alpine non-root; frontend → nginx).
+- [x] `docker-compose.yml`: `mosquitto`, `timescaledb`, `backend`, `frontend` with **healthchecks + `depends_on: condition: service_healthy`**, restart policies, named volumes, one network.
+- [x] `docker-compose.simulator.yml` (Part 1 standalone; `network_mode`/external network or points at any broker via env — local Mosquitto *or* a public one).
+- [x] `.env.example` documents: `MQTT_HOST/PORT/USERNAME/PASSWORD/TLS`, `TOPIC_NAMESPACE`, `DB_*`, `HTTP_PORT`, `SIM_DEVICE_COUNT`, `SIM_INTERVAL`, `SIM_BBOX_*`, `SIM_SEED`, `LOG_LEVEL`, `RETENTION_DAYS`, `VITE_API_BASE`.
+- [x] `Makefile`/scripts: `make up`, `make sim`, `make down`, `make test`.
+- [x] Zero-friction start: `cp .env.example .env && docker compose up --build` → open `http://localhost:8080`.
 
 ---
 
 ## Phase 7 — Verification, Resilience Drills & Documentation
-- [ ] **E2E latency measurement:** simulator publish ts → bubble update (log + README number).
-- [ ] **Chaos drills:** stop broker (backend reconnects), stop DB (readyz fails, writer retries with backoff), kill backend mid-write (no loss of flushed data), browser offline/online (SSE reconnect + refetch).
-- [ ] Switch to a **public broker** via `.env` only to prove portability (namespaced topic).
-- [ ] `go vet`, `staticcheck`, `go test -race ./...`, ESLint/tsc, frontend unit tests (store, supercluster adapter).
-- [ ] **README:** architecture diagram, data flow, decision table (above), run steps, API reference, `EXPLAIN` output, known limitations.
-- [ ] **AI-augmented engineering log** (`docs/AI_NOTES.md`): what was generated, what was verified, bugs the AI missed (e.g. duplicate MQTT client IDs, clean-session resubscribe, SSE buffering behind nginx, out-of-order `last_seen`, marker re-creation flicker) — directly maps to the evaluation criterion.
-- [ ] Demo script (5 min): start → map → bubbles → drill-down → kill broker/restart → scale `SIM_DEVICE_COUNT`.
+- [x] **E2E latency measurement:** (≤0.3 s, see README) simulator publish ts → bubble update (log + README number).
+- [x] **Chaos drills** (done 2026-12-06: broker, DB, backend SIGKILL; browser offline/online not drilled: Playwright offline mode does not drop an open SSE stream; reconnect relies on native EventSource + snapshot-on-connect): stop broker (backend reconnects), stop DB (readyz fails, writer retries with backoff), kill backend mid-write (no loss of flushed data), browser offline/online (SSE reconnect + refetch).
+- [x] Switch to a **public broker** via `.env` only to prove portability (namespaced topic).
+- [~] `go vet` + `go test -race` + tsc + oxlint pass; still open: `staticcheck` (not installed), frontend unit tests (store, supercluster adapter).
+- [x] **README:** architecture diagram, data flow, decision table (above), run steps, API reference, `EXPLAIN` output, known limitations.
+- [x] **AI-augmented engineering log** (`docs/AI_NOTES.md`): what was generated, what was verified, bugs the AI missed (e.g. duplicate MQTT client IDs, clean-session resubscribe, SSE buffering behind nginx, out-of-order `last_seen`, marker re-creation flicker) — directly maps to the evaluation criterion.
+- [x] Demo script (5 min): start → map → bubbles → drill-down → kill broker/restart → scale `SIM_DEVICE_COUNT`.
 
 ---
 

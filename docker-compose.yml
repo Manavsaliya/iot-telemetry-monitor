@@ -4,6 +4,15 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     restart: unless-stopped
+    env_file: .env
+    # Build the password file from .env so credentials never live in the repo.
+    command:
+      - sh
+      - -c
+      - >
+        mosquitto_passwd -b -c /tmp/mosquitto_passwd "$$MQTT_USERNAME" "$$MQTT_PASSWORD" &&
+        chown mosquitto /tmp/mosquitto_passwd &&
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
     ports:
       - "1883:1883"
       - "9001:9001"
@@ -14,7 +23,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "mosquitto_sub -h localhost -t '$$SYS/#' -C 1 -W 3 >/dev/null",
+          "mosquitto_sub -h localhost -u \"$$MQTT_USERNAME\" -P \"$$MQTT_PASSWORD\" -t '$$SYS/#' -C 1 -W 3 >/dev/null",
         ]
       interval: 5s
       timeout: 5s
@@ -35,6 +44,39 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
       timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      timescaledb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/readyz >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-}
+        VITE_GOOGLE_KEY: ${VITE_GOOGLE_KEY:-}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null"]
+      interval: 5s
+      timeout: 3s
       retries: 10
 
 volumes:

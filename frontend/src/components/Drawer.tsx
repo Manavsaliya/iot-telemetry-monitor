@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import uPlot from 'uplot'
 import 'uplot/dist/uPlot.min.css'
 import { useStore } from '../store'
-import { API_BASE, WINDOW_MS } from '../types'
+import { API_BASE, STALE_MS, WINDOW_MS } from '../types'
 
 type Series = [number[], number[], number[]]
 interface ApiPoint {
@@ -10,8 +10,15 @@ interface ApiPoint {
   temperature_c: number
   humidity_pct: number
 }
+interface Hover {
+  t: number
+  temp: number
+  hum: number
+}
 
 const css = (n: string) => getComputedStyle(document.documentElement).getPropertyValue(n).trim()
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+const range = (a: number[]) => (a.length ? ([Math.min(...a), Math.max(...a)] as const) : null)
 
 export function Drawer({ id }: { id: string }) {
   const dev = useStore((s) => s.devices[id])
@@ -21,6 +28,8 @@ export function Drawer({ id }: { id: string }) {
   const plot = useRef<uPlot | null>(null)
   const data = useRef<Series>([[], [], []])
   const [state, setState] = useState<'loading' | 'error' | 'ready'>('loading')
+  const [hover, setHover] = useState<Hover | null>(null)
+  const [, tick] = useState(0)
   const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -40,25 +49,42 @@ export function Drawer({ id }: { id: string }) {
     const u = new uPlot(
       {
         width: el.clientWidth,
-        height: Math.max(220, el.clientHeight),
-        cursor: { drag: { x: false, y: false } },
+        height: el.clientHeight,
+        legend: { show: false },
+        padding: [12, 4, 0, 0],
+        cursor: {
+          drag: { x: false, y: false },
+          points: { size: 9, width: 2, fill: css('--surface') },
+          y: false,
+        },
         scales: { x: { time: true }, temp: {}, hum: { range: [0, 100] } },
         axes: [
-          { stroke: axis, grid: { stroke: grid } },
-          { scale: 'temp', stroke: temp, label: '°C', grid: { stroke: grid } },
-          { scale: 'hum', side: 1, stroke: hum, label: '%', grid: { show: false } },
+          { stroke: axis, font: '11px system-ui', ticks: { show: false }, grid: { stroke: grid, width: 1 } },
+          { scale: 'temp', stroke: temp, font: '11px system-ui', size: 40, ticks: { show: false }, grid: { stroke: grid, width: 1 } },
+          { scale: 'hum', side: 1, stroke: hum, font: '11px system-ui', size: 40, ticks: { show: false }, grid: { show: false } },
         ],
         series: [
           {},
-          { label: 'Temp °C', scale: 'temp', stroke: temp, width: 2, value: (_u, v) => (v == null ? '—' : v.toFixed(1)) },
-          { label: 'Humidity %', scale: 'hum', stroke: hum, width: 2, value: (_u, v) => (v == null ? '—' : v.toFixed(1)) },
+          { scale: 'temp', stroke: temp, width: 2, fill: `${temp}1f`, points: { show: false } },
+          { scale: 'hum', stroke: hum, width: 2, points: { show: false } },
         ],
+        hooks: {
+          setCursor: [
+            (p) => {
+              const i = p.cursor.idx
+              const d = p.data
+              const temp = i == null ? null : d[1][i]
+              const hum = i == null ? null : d[2][i]
+              setHover(i == null || temp == null || hum == null ? null : { t: d[0][i], temp, hum })
+            },
+          ],
+        },
       },
       data.current,
       el,
     )
     plot.current = u
-    const ro = new ResizeObserver(() => u.setSize({ width: el.clientWidth, height: Math.max(220, el.clientHeight) }))
+    const ro = new ResizeObserver(() => u.setSize({ width: el.clientWidth, height: el.clientHeight }))
     ro.observe(el)
     return () => {
       ro.disconnect()
@@ -94,39 +120,64 @@ export function Drawer({ id }: { id: string }) {
     if (state !== 'ready' || !dev) return
     append(data.current, dev)
     plot.current?.setData(data.current)
+    tick((v) => v + 1)
   }, [dev, state])
+
+  const tr = range(data.current[1])
+  const hr = range(data.current[2])
+  const stale = dev ? Date.now() - dev.lastSeen > STALE_MS : false
+  const shown = hover ?? (dev?.temp != null && dev.hum != null ? { t: dev.lastSeen / 1000, temp: dev.temp, hum: dev.hum } : null)
 
   return (
     <aside className="drawer" role="dialog" aria-label={`Device ${id} details`}>
       <header>
         <div>
-          <h2>{id}</h2>
-          {dev && (
-            <p className="muted">
-              {dev.lat.toFixed(4)}, {dev.lon.toFixed(4)}
-            </p>
-          )}
+          <div className="title-row">
+            <h2>{id}</h2>
+            <span className={`status${stale ? ' off' : ''}`}>{stale ? 'No recent data' : 'Online'}</span>
+          </div>
+          {dev && <p className="muted mono">{dev.lat.toFixed(4)}, {dev.lon.toFixed(4)}</p>}
         </div>
-        <button ref={closeRef} type="button" className="close" aria-label="Close drawer" onClick={() => select(null)}>
-          ×
+        <button ref={closeRef} type="button" className="close" aria-label="Close panel" onClick={() => select(null)}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
       </header>
-      <div className="current" aria-live="polite">
-        <div>
-          <span className="muted">Temperature</span>
-          <strong style={{ color: 'var(--temp)' }}>{dev?.temp == null ? '—' : `${dev.temp.toFixed(1)} °C`}</strong>
+
+      <div className="stats" aria-live="polite">
+        <div className="stat t">
+          <span className="label">Temperature</span>
+          <strong>{dev?.temp == null ? '—' : dev.temp.toFixed(1)}<small>°C</small></strong>
+          <span className="range">{tr ? `${tr[0].toFixed(1)} – ${tr[1].toFixed(1)} · 1h` : ' '}</span>
         </div>
-        <div>
-          <span className="muted">Humidity</span>
-          <strong style={{ color: 'var(--hum)' }}>{dev?.hum == null ? '—' : `${dev.hum.toFixed(1)} %`}</strong>
+        <div className="stat h">
+          <span className="label">Humidity</span>
+          <strong>{dev?.hum == null ? '—' : dev.hum.toFixed(1)}<small>%</small></strong>
+          <span className="range">{hr ? `${hr[0].toFixed(1)} – ${hr[1].toFixed(1)} · 1h` : ' '}</span>
         </div>
       </div>
-      <div className="chart-wrap">
-        <div ref={host} className="chart" />
-        {state === 'loading' && <p className="overlay">Loading last hour…</p>}
-        {state === 'error' && <p className="overlay err">Could not load history. Live values still update.</p>}
-        {state === 'ready' && data.current[0].length === 0 && <p className="overlay">No readings in the last hour yet.</p>}
-      </div>
+
+      <section className="chart-card">
+        <div className="chart-head">
+          <h3>Last hour</h3>
+          <div className="readout" aria-live="off">
+            {shown ? (
+              <>
+                <span className="muted mono">{hover ? timeFmt.format(shown.t * 1000) : 'Latest'}</span>
+                <b className="t">{shown.temp.toFixed(1)} °C</b>
+                <b className="h">{shown.hum.toFixed(1)} %</b>
+              </>
+            ) : (
+              <span className="muted">Hover the chart for values</span>
+            )}
+          </div>
+        </div>
+        <div className="chart-wrap">
+          <div ref={host} className="chart" />
+          {state === 'loading' && <p className="overlay">Loading last hour…</p>}
+          {state === 'error' && <p className="overlay err">Could not load history. Live values still update.</p>}
+          {state === 'ready' && data.current[0].length === 0 && <p className="overlay">No readings in the last hour yet.</p>}
+        </div>
+      </section>
     </aside>
   )
 }
