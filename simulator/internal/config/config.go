@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// Optional per-device custom location / base temperature (SIM_DEVICES_JSON).
 type DeviceOverride struct {
 	ID       string   `json:"id"`
 	Lat      *float64 `json:"lat"`
@@ -17,6 +18,7 @@ type DeviceOverride struct {
 	BaseTemp *float64 `json:"base_temp"`
 }
 
+// All simulator settings, filled from environment variables.
 type Config struct {
 	MQTTHost     string
 	MQTTPort     int
@@ -25,6 +27,7 @@ type Config struct {
 	MQTTTLS      bool
 	Namespace    string
 
+	// Simulation: device count, publish interval, area (bbox), minimum spacing.
 	DeviceCount   int
 	MaxDevices    int
 	DevicePrefix  string
@@ -43,8 +46,10 @@ type Config struct {
 	Clamped bool
 }
 
+// Reads env vars with defaults; collects all errors and reports them together.
 func Load() (Config, error) {
 	var errs []string
+	// Helpers: read an env var as text / number.
 	str := func(k, d string) string {
 		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 			return v
@@ -64,6 +69,7 @@ func Load() (Config, error) {
 		return f
 	}
 
+	// Defaults: 5 devices spread over a bounding box covering India.
 	c := Config{
 		MQTTHost:      str("MQTT_HOST", "localhost"),
 		MQTTPort:      int(num("MQTT_PORT", 1883)),
@@ -81,12 +87,14 @@ func Load() (Config, error) {
 		MinSeparation: num("SIM_MIN_SEPARATION_KM", 0),
 	}
 
+	// How often each device publishes (default 5s).
 	iv, err := time.ParseDuration(str("SIM_INTERVAL", "5s"))
 	if err != nil || iv <= 0 {
 		errs = append(errs, "SIM_INTERVAL must be a positive duration")
 	}
 	c.Interval = iv
 
+	// Optional fixed seed for repeatable data.
 	if s := str("SIM_SEED", ""); s != "" {
 		n, err := strconv.ParseInt(s, 10, 64)
 		if err != nil {
@@ -99,12 +107,14 @@ func Load() (Config, error) {
 		errs = append(errs, "SIM_LOG_LEVEL: "+err.Error())
 	}
 
+	// Optional per-device overrides given as JSON.
 	if j := str("SIM_DEVICES_JSON", ""); j != "" {
 		if err := json.Unmarshal([]byte(j), &c.Overrides); err != nil {
 			errs = append(errs, "SIM_DEVICES_JSON: "+err.Error())
 		}
 	}
 
+	// Validation: bad values stop startup.
 	if c.Namespace == "" {
 		errs = append(errs, "TOPIC_NAMESPACE is required")
 	}
@@ -122,6 +132,7 @@ func Load() (Config, error) {
 		errs = append(errs, "invalid SIM_BBOX_* bounds")
 	}
 
+	// Safety cap on the number of devices.
 	if c.DeviceCount > c.MaxDevices {
 		c.DeviceCount, c.Clamped = c.MaxDevices, true
 	}

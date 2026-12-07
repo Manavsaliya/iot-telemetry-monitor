@@ -10,19 +10,25 @@ import (
 	"time"
 )
 
+// All app settings, filled from environment variables.
 type Config struct {
+	// MQTT broker connection.
 	MQTTHost, MQTTUsername, MQTTPassword string
 	MQTTPort                             int
 	MQTTTLS                              bool
-	Namespace                            string
+	// Topic prefix that separates this deployment's data.
+	Namespace string
 
+	// Database connection and how many days of data to keep.
 	DBDSN         string
 	RetentionDays int
 
+	// Web server port, allowed browser origins, log level.
 	HTTPPort    string
 	CORSOrigins string
 	LogLevel    slog.Level
 
+	// DB writer tuning and max allowed timestamp drift.
 	BatchSize     int
 	FlushInterval time.Duration
 	MaxSkew       time.Duration
@@ -30,7 +36,9 @@ type Config struct {
 
 // Load reads env vars and reports every problem at once so boot fails fast.
 func Load() (Config, error) {
+	// Collect all config errors and report them together.
 	var errs []string
+	// Helpers: read an env var as text / number / duration, with a default.
 	str := func(k, d string) string {
 		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
 			return v
@@ -62,6 +70,7 @@ func Load() (Config, error) {
 		return x
 	}
 
+	// Load every setting with sensible defaults.
 	c := Config{
 		MQTTHost:      str("MQTT_HOST", "localhost"),
 		MQTTPort:      integer("MQTT_PORT", 1883),
@@ -76,6 +85,7 @@ func Load() (Config, error) {
 		FlushInterval: dur("WRITER_FLUSH_INTERVAL", 500*time.Millisecond),
 		MaxSkew:       dur("MAX_TIMESTAMP_SKEW", 24*time.Hour),
 	}
+	// Validate values; a bad config stops startup immediately.
 	if c.Namespace == "" || strings.ContainsAny(c.Namespace, "/+#") {
 		errs = append(errs, "TOPIC_NAMESPACE: required and must not contain / + #")
 	}
@@ -89,6 +99,7 @@ func Load() (Config, error) {
 		errs = append(errs, "LOG_LEVEL: "+err.Error())
 	}
 
+	// Use a full DB URL if given, otherwise build one from DB_* variables.
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
 		c.DBDSN = dsn
 	} else {
@@ -107,6 +118,7 @@ func Load() (Config, error) {
 	return c, nil
 }
 
+// MQTT topic to subscribe to; + matches any device id.
 func (c Config) TopicFilter() string {
 	return "iot-assessment/" + c.Namespace + "/devices/+/telemetry"
 }

@@ -14,10 +14,12 @@ import (
 	"github.com/manav/iot-telemetry-monitor/backend/internal/validate"
 )
 
+// Counters of messages received and rejected.
 type Stats struct {
 	Received, Invalid atomic.Uint64
 }
 
+// Subscribes to MQTT and hands valid readings on.
 type Ingestor struct {
 	client  mqtt.Client
 	filter  string
@@ -36,6 +38,7 @@ func New(cfg config.Config, sink func(store.Reading)) *Ingestor {
 		sink:    sink,
 		log:     slog.With("component", "mqtt"),
 	}
+	// Plain TCP, or TLS (ssl) when MQTT_TLS=true.
 	scheme := "tcp"
 	opts := mqtt.NewClientOptions()
 	if cfg.MQTTTLS {
@@ -65,6 +68,7 @@ func New(cfg config.Config, sink func(store.Reading)) *Ingestor {
 	return in
 }
 
+// Runs on every (re)connect: subscribe with QoS 1 (delivered at least once).
 func (in *Ingestor) onConnect(c mqtt.Client) {
 	in.log.Info("connected", "filter", in.filter)
 	tok := c.Subscribe(in.filter, 1, in.handle)
@@ -75,8 +79,10 @@ func (in *Ingestor) onConnect(c mqtt.Client) {
 	}()
 }
 
+// Called for each incoming message: validate it, then pass it on or drop it.
 func (in *Ingestor) handle(_ mqtt.Client, m mqtt.Message) {
 	in.Stats.Received.Add(1)
+	// Check the message against the data contract.
 	r, err := validate.Parse(m.Topic(), m.Payload(), time.Now(), in.maxSkew)
 	if err != nil {
 		n := in.Stats.Invalid.Add(1)
@@ -89,6 +95,8 @@ func (in *Ingestor) handle(_ mqtt.Client, m mqtt.Message) {
 // Start begins connecting in the background; retries continue until Stop.
 func (in *Ingestor) Start() { in.client.Connect() }
 
+// Used by the /readyz health check.
 func (in *Ingestor) Connected() bool { return in.client.IsConnectionOpen() }
 
+// Disconnect cleanly, waiting up to 1 second.
 func (in *Ingestor) Stop() { in.client.Disconnect(1000) }

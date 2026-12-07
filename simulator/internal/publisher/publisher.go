@@ -13,6 +13,7 @@ import (
 	"github.com/manav/iot-telemetry-monitor/simulator/internal/config"
 )
 
+// Max messages kept while offline.
 const maxBuffered = 100
 
 // Publisher is one MQTT client (unique client ID) for one device.
@@ -21,22 +22,28 @@ type Publisher struct {
 	topic  string
 	log    *slog.Logger
 
+	// Protects the offline buffer.
 	mu  sync.Mutex
 	buf *list.List // offline messages, oldest dropped when full
 }
 
+// Builds the MQTT client for one device.
 func New(cfg config.Config, deviceID string, log *slog.Logger) *Publisher {
 	p := &Publisher{
+		// Topic this device publishes to.
 		topic: fmt.Sprintf("iot-assessment/%s/devices/%s/telemetry", cfg.Namespace, deviceID),
 		log:   log.With("device", deviceID),
 		buf:   list.New(),
 	}
+	// Plain TCP, or TLS when enabled.
 	scheme := "tcp"
 	opts := mqtt.NewClientOptions()
 	if cfg.MQTTTLS {
 		scheme = "ssl"
 		opts.SetTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12})
 	}
+	// Connection options: unique client id, auto-reconnect, retry every 2s.
+	// On reconnect, messages buffered while offline are sent.
 	opts.AddBroker(fmt.Sprintf("%s://%s:%d", scheme, cfg.MQTTHost, cfg.MQTTPort)).
 		SetClientID("sim-" + cfg.Namespace + "-" + deviceID).
 		SetUsername(cfg.MQTTUsername).
@@ -73,6 +80,7 @@ func (p *Publisher) Publish(payload []byte) {
 	p.send(payload)
 }
 
+// QoS 1 = delivered at least once; on failure keep the message for later.
 func (p *Publisher) send(payload []byte) {
 	tok := p.client.Publish(p.topic, 1, false, payload)
 	go func() {
@@ -83,6 +91,7 @@ func (p *Publisher) send(payload []byte) {
 	}()
 }
 
+// Add to the offline buffer; drop the oldest when full.
 func (p *Publisher) enqueue(payload []byte) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -93,6 +102,7 @@ func (p *Publisher) enqueue(payload []byte) {
 	p.buf.PushBack(payload)
 }
 
+// Send all buffered messages after reconnecting.
 func (p *Publisher) flush() {
 	p.mu.Lock()
 	pending := p.buf
@@ -106,6 +116,7 @@ func (p *Publisher) flush() {
 	}
 }
 
+// Disconnect, waiting up to 500 ms.
 func (p *Publisher) Close() {
 	p.client.Disconnect(500)
 }

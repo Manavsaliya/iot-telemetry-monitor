@@ -18,22 +18,26 @@ const migrateLockID = 7203419
 // Migrate applies pending embedded migrations in filename order, then
 // reconciles the retention policy with retentionDays (0 disables it).
 func Migrate(ctx context.Context, pool *pgxpool.Pool, retentionDays int) error {
+	// Use one dedicated connection so the lock stays with it.
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return fmt.Errorf("acquire: %w", err)
 	}
 	defer conn.Release()
 
+	// Lock so two instances never migrate at the same time.
 	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrateLockID); err != nil {
 		return fmt.Errorf("lock: %w", err)
 	}
 	defer conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", migrateLockID)
 
+	// Table that remembers which migrations already ran.
 	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
 		name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 		return err
 	}
 
+	// Load the names of migrations already applied.
 	applied := map[string]bool{}
 	rows, err := conn.Query(ctx, "SELECT name FROM schema_migrations")
 	if err != nil {
@@ -50,12 +54,14 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, retentionDays int) error {
 		return err
 	}
 
+	// List the embedded .sql files in order.
 	files, err := fs.Glob(migrations.FS, "*.sql")
 	if err != nil {
 		return err
 	}
 	sort.Strings(files)
 
+	// Run only the ones not yet applied.
 	for _, name := range files {
 		if applied[name] {
 			continue
@@ -68,6 +74,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, retentionDays int) error {
 			return fmt.Errorf("migration %s: %w", name, err)
 		}
 	}
+	// Finally set how long data is kept.
 	return applyRetention(ctx, conn, retentionDays)
 }
 
@@ -82,6 +89,7 @@ func apply(ctx context.Context, conn *pgxpool.Conn, name, sql string) error {
 		_, err := conn.Exec(ctx, record, name)
 		return err
 	}
+	// Normal case: run the file and record it in one transaction.
 	tx, err := conn.Begin(ctx)
 	if err != nil {
 		return err
@@ -96,6 +104,7 @@ func apply(ctx context.Context, conn *pgxpool.Conn, name, sql string) error {
 	return tx.Commit(ctx)
 }
 
+// Timescale auto-deletes data older than N days (0 = keep forever).
 func applyRetention(ctx context.Context, conn *pgxpool.Conn, days int) error {
 	if _, err := conn.Exec(ctx, "SELECT remove_retention_policy('telemetry', if_exists => true)"); err != nil {
 		return err

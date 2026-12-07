@@ -10,6 +10,7 @@ import (
 	"github.com/manav/iot-telemetry-monitor/simulator/internal/model"
 )
 
+// One virtual sensor: fixed id and location, plus its own random-walk state.
 type Device struct {
 	ID       string
 	Lat, Lon float64
@@ -18,6 +19,7 @@ type Device struct {
 
 // NewFleet builds cfg.DeviceCount devices with fixed random locations in the bbox.
 func NewFleet(cfg config.Config, rng *rand.Rand) ([]*Device, error) {
+	// Per-device overrides from config (custom location or base temperature).
 	byID := map[string]config.DeviceOverride{}
 	for _, o := range cfg.Overrides {
 		byID[o.ID] = o
@@ -25,12 +27,16 @@ func NewFleet(cfg config.Config, rng *rand.Rand) ([]*Device, error) {
 
 	fleet := make([]*Device, 0, cfg.DeviceCount)
 	for i := 1; i <= cfg.DeviceCount; i++ {
+		// Ids look like <prefix>-001, -002, ...
 		id := fmt.Sprintf("%s-%03d", cfg.DevicePrefix, i)
+		// Random spot, kept a minimum distance from other devices.
 		lat, lon, ok := pickLocation(cfg, rng, fleet)
 		if !ok {
 			return nil, fmt.Errorf("cannot place %s with SIM_MIN_SEPARATION_KM=%v in bbox", id, cfg.MinSeparation)
 		}
+		// Each device gets its own typical temperature (18-32 C).
 		base := 18 + rng.Float64()*14
+		// Apply overrides if configured.
 		if o, has := byID[id]; has {
 			if o.Lat != nil {
 				lat = *o.Lat
@@ -42,6 +48,7 @@ func NewFleet(cfg config.Config, rng *rand.Rand) ([]*Device, error) {
 				base = *o.BaseTemp
 			}
 		}
+		// Reject impossible coordinates.
 		if lat < -90 || lat > 90 || lon < -180 || lon > 180 {
 			return nil, fmt.Errorf("%s: override location out of range", id)
 		}
@@ -50,6 +57,7 @@ func NewFleet(cfg config.Config, rng *rand.Rand) ([]*Device, error) {
 	return fleet, nil
 }
 
+// Tries up to 200 random spots until one is far enough from all others.
 func pickLocation(cfg config.Config, rng *rand.Rand, placed []*Device) (lat, lon float64, ok bool) {
 	for range 200 {
 		lat = cfg.MinLat + rng.Float64()*(cfg.MaxLat-cfg.MinLat)
@@ -71,7 +79,9 @@ func pickLocation(cfg config.Config, rng *rand.Rand, placed []*Device) (lat, lon
 // Next produces the payload for time t.
 func (d *Device) Next(t time.Time) model.Payload {
 	t = t.UTC()
+	// Seconds since midnight UTC, used for the day/night cycle.
 	secs := float64(t.Hour()*3600 + t.Minute()*60 + t.Second())
+	// Move temperature and humidity one small step.
 	temp, hum := d.walk.Step(2 * math.Pi * secs / 86400)
 	return model.Payload{
 		DeviceID:    d.ID,
@@ -82,6 +92,7 @@ func (d *Device) Next(t time.Time) model.Payload {
 	}
 }
 
+// Distance between two lat/lon points in km.
 func haversineKm(lat1, lon1, lat2, lon2 float64) float64 {
 	const r = 6371.0
 	rad := math.Pi / 180
@@ -91,4 +102,5 @@ func haversineKm(lat1, lon1, lat2, lon2 float64) float64 {
 	return 2 * r * math.Asin(math.Sqrt(a))
 }
 
+// Round to 6 decimals (about 10 cm).
 func round6(v float64) float64 { return math.Round(v*1e6) / 1e6 }

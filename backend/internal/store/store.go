@@ -18,6 +18,7 @@ type Reading struct {
 	Longitude   float64
 }
 
+// Latest known state of one device.
 type Device struct {
 	DeviceID    string    `json:"device_id"`
 	Latitude    float64   `json:"latitude"`
@@ -28,14 +29,17 @@ type Device struct {
 	Humidity    *float32  `json:"humidity_pct"`
 }
 
+// One chart point (time + values).
 type Point struct {
 	Time        time.Time `json:"time"`
 	Temperature float32   `json:"temperature_c"`
 	Humidity    float32   `json:"humidity_pct"`
 }
 
+// Wrapper around the Postgres connection pool.
 type Store struct{ pool *pgxpool.Pool }
 
+// Create a connection pool and check the DB answers.
 func Open(ctx context.Context, dsn string) (*Store, error) {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
@@ -58,6 +62,7 @@ func (s *Store) WriteBatch(ctx context.Context, rs []Reading) error {
 	if len(rs) == 0 {
 		return nil
 	}
+	// Build column arrays so each query inserts the whole batch at once.
 	latest := latestPerDevice(rs)
 
 	var (
@@ -91,21 +96,25 @@ func (s *Store) WriteBatch(ctx context.Context, rs []Reading) error {
 		tLon = append(tLon, r.Longitude)
 	}
 
+	// One transaction: both writes succeed together or neither does.
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(context.WithoutCancel(ctx))
 
+	// Update each device's latest state.
 	if _, err := tx.Exec(ctx, upsertDevices, dID, dLat, dLon, dFirst, dSeen, dTemp, dHum); err != nil {
 		return fmt.Errorf("upsert devices: %w", err)
 	}
+	// Store the history rows.
 	if _, err := tx.Exec(ctx, insertTelemetry, tTime, tID, tTemp, tHum, tLat, tLon); err != nil {
 		return fmt.Errorf("insert telemetry: %w", err)
 	}
 	return tx.Commit(ctx)
 }
 
+// SQL: insert the device or update it; only newer readings overwrite its latest values.
 const upsertDevices = `
 INSERT INTO devices (device_id, latitude, longitude, first_seen, last_seen, last_temp_c, last_humidity_pct)
 SELECT * FROM unnest($1::text[], $2::float8[], $3::float8[], $4::timestamptz[], $5::timestamptz[], $6::real[], $7::real[])
@@ -117,11 +126,13 @@ ON CONFLICT (device_id) DO UPDATE SET
   last_humidity_pct = CASE WHEN EXCLUDED.last_seen >= devices.last_seen THEN EXCLUDED.last_humidity_pct ELSE devices.last_humidity_pct END,
   last_seen         = GREATEST(devices.last_seen, EXCLUDED.last_seen)`
 
+// SQL: bulk insert; duplicates are ignored (safe if MQTT resends).
 const insertTelemetry = `
 INSERT INTO telemetry (time, device_id, temperature_c, humidity_pct, latitude, longitude)
 SELECT * FROM unnest($1::timestamptz[], $2::text[], $3::real[], $4::real[], $5::float8[], $6::float8[])
 ON CONFLICT (device_id, time) DO NOTHING`
 
+// Picks the newest reading per device in the batch.
 func latestPerDevice(rs []Reading) []Reading {
 	m := map[string]Reading{}
 	order := []string{}
@@ -141,6 +152,7 @@ func latestPerDevice(rs []Reading) []Reading {
 	return out
 }
 
+// Picks the oldest timestamp per device in the batch.
 func oldestPerDevice(rs []Reading) map[string]time.Time {
 	m := map[string]time.Time{}
 	for _, r := range rs {
@@ -153,6 +165,7 @@ func oldestPerDevice(rs []Reading) map[string]time.Time {
 
 const deviceCols = `device_id, latitude, longitude, first_seen, last_seen, last_temp_c, last_humidity_pct`
 
+// All devices, sorted by id.
 func (s *Store) Devices(ctx context.Context) ([]Device, error) {
 	rows, err := s.pool.Query(ctx, `SELECT `+deviceCols+` FROM devices ORDER BY device_id`)
 	if err != nil {
